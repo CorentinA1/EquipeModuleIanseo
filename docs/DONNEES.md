@@ -1,11 +1,12 @@
 # Données : comment les équipes sont enregistrées
 
 En bref : le module **ne crée aucune table**, **ne modifie aucun fichier d'IANSEO**, et n'écrit dans la base que
-**deux choses** :
+**trois choses** :
 
 | Ce qui est écrit | Où | Comment | Mode |
 |---|---|---|---|
 | La case « Équipe » des archers | `Entries.EnTeamClEvent` (0 ou 1) | requête `UPDATE` du module, dans une transaction, puis **calcul natif d'IANSEO** `MakeTeams()` | Classe et division |
+| La case d'épreuve et le numéro d'équipe des archers | `Entries.EnTeamFEvent` ou `EnTeamMixEvent`, et `EnSubTeam` | même méthode, puis **calcul natif d'IANSEO** `MakeTeamsAbs()` | Épreuve par équipes |
 | Les équipes libres, le journal, la dernière annulation | `ModulesParameters`, nom de module `Equipe` | **fonction native d'IANSEO** `setModuleParameter()` | Libre (et journal pour tout) |
 
 Tout le reste est seulement **lu**.
@@ -46,8 +47,8 @@ division/classe. Ne dépendent **pas** de cette case :
 |---|---|---|
 | Qualification et classement individuels | `EnIndClEvent` | non |
 | Duels individuels, finales | `EnIndFEvent` | non |
-| Épreuves par équipes, duels par équipes | `EnTeamFEvent` | non |
-| Épreuves par équipes mixtes | `EnTeamMixEvent` | non |
+| Épreuves par équipes, duels par équipes | `EnTeamFEvent` | non (seulement par le mode « épreuve ») |
+| Épreuves par équipes mixtes | `EnTeamMixEvent` | non (seulement par le mode « épreuve ») |
 | Scores, flèches, cibles, départs | `Qualifications`, `Session`… | non (lecture seule) |
 
 La case « Équipe » apparaît aussi, en affichage seulement, sur les accréditations et certaines listes de départ.
@@ -71,6 +72,17 @@ IANSEO ne sait pas classer une équipe qui mêle plusieurs classes (S1H + U21H p
 
 Ces réglages sont inclus dans **l'export de la compétition** d'IANSEO.
 
+## Mode « épreuve par équipes »
+
+IANSEO forme les équipes de finales et les doubles mixtes à partir de deux champs de chaque archer : la case
+« Épreuves par équipes » (ou « Équipes mixtes ») et le **numéro d'équipe**. Le module règle ces champs, comme on le ferait à la
+main dans Participants, puis appelle **la fonction d'IANSEO `MakeTeamsAbs()`** pour les seules épreuves qui changent.
+
+- Seuls les clubs dont les équipes changent sont touchés. Les archers non retenus ont leur case décochée.
+- Le numéro d'équipe est commun à toutes les épreuves : l'effet sur les autres est calculé et montré avant d'appliquer.
+- Une épreuve dont les matchs sont établis n'est **jamais** modifiée, même par ricochet : l'application est refusée.
+- Le module ne crée pas d'épreuve et n'écrit pas dans les tableaux de duels.
+
 ## Autres données du module (`ModulesParameters`, module `Equipe`)
 
 | Paramètre | Contenu |
@@ -81,7 +93,7 @@ Ces réglages sont inclus dans **l'export de la compétition** d'IANSEO.
 
 ## Archers inscrits plusieurs fois
 
-Un archer inscrit sur plusieurs départs (même licence) ne compte pour les équipes que sur son **premier score**, donc
+Un archer inscrit sur plusieurs départs avec la même arme (même licence) ne compte pour les équipes que sur son **premier score**, donc
 son **premier départ** : date de début du départ dans IANSEO quand tous ses départs en ont une, sinon numéro du départ
 (à égalité, la première inscription). Ses autres inscriptions doivent avoir **toutes leurs cases équipe à non** :
 « Équipe » (classement division/classe), « Épreuves par équipes » et « Équipes mixtes ».
@@ -89,17 +101,19 @@ son **premier départ** : date de début du départ dans IANSEO quand tous ses d
 **Contrôle** (lecture seule, toute la compétition) : la page Contrôles et historique liste ces archers, leurs départs
 et leurs trois cases équipe, et signale les inscriptions en défaut ; le tableau de bord affiche aussi un bandeau.
 **Correction** : en mode classe et division, le module **décoche** la case « Équipe » de ces inscriptions dans les
-catégories traitées, sinon IANSEO les compterait. Les cases « Épreuves par équipes » et « Équipes mixtes » servent aux
-finales : le module n'y touche pas, elles se décochent dans IANSEO › Participants.
+catégories traitées, sinon IANSEO les compterait. Les cases « Épreuves par équipes » et « Équipes mixtes » sont
+décochées quand le club concerné est recomposé dans le mode « épreuve », ou à la main dans IANSEO › Participants.
+
+Avec **deux armes différentes**, ses deux inscriptions comptent, chacune dans l'équipe de son arme.
 
 ## Les protections
 
-- **Garde-fou** avant toute page : version d'IANSEO, code de `MakeTeams()` (empreinte), colonnes de la base,
-  absence de surcharge par le règlement, calcul des équipes « standard ». S'il voit un écart : **lecture seule**.
 - **Aperçu obligatoire** : rien n'est écrit sans un aperçu ; l'application est refusée si les inscriptions ont changé
   entre-temps.
-- **Tir commencé** : case « Je confirme » obligatoire en mode classe et division.
-- **Liste des participants verrouillée** dans IANSEO : le mode classe et division est en lecture seule.
+- **Tir commencé** : case « Je confirme » obligatoire en mode classe et division et pour une épreuve.
+- **Liste des participants verrouillée** dans IANSEO : ces deux modes sont en lecture seule.
+- **Calcul d'équipes non standard** (réglage de la compétition) : un avertissement prévient que le classement prévu peut
+  différer de celui d'IANSEO.
 - **Droits** : droit « Participants » en écriture pour appliquer ou supprimer.
 - **Annulation** du dernier geste et **journal** de toutes les actions.
 

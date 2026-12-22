@@ -38,11 +38,6 @@ Ouvrir une compétition au **règlement FR** : le menu **Modules → Équipes** 
 **Composer des équipes** et **Contrôles et historique** (droit « Participants » en lecture au minimum ; en écriture
 pour appliquer).
 
-Sur la page **Contrôles et historique**, le **garde-fou** indique s'il reconnaît la version d'IANSEO :
-- **vert** : version validée, tout est autorisé ;
-- **orange** : version inconnue mais le code surveillé est identique : autorisé, avec un avertissement ;
-- **rouge** : quelque chose a changé dans IANSEO : le module passe en **lecture seule** et n'écrit plus rien.
-
 ## Mise à jour
 
 **Pastille dans le menu** (administrateur) : quand une version plus récente est publiée, un point orange apparaît sur

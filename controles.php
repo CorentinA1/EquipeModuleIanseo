@@ -1,7 +1,7 @@
 <?php
 /**
  * controles.php — contrôles et historique : archers inscrits plusieurs fois,
- * journal des applications, diagnostic complet du garde-fou. Lecture seule.
+ * journal des applications. Lecture seule.
  */
 require_once __DIR__ . '/config.php';
 
@@ -18,15 +18,15 @@ include('Common/Templates/head.php');
 
     <section class="eq-card">
         <h3>Archers inscrits plusieurs fois</h3>
-        <p class="eq-muted">Pour les équipes, seul compte le <b>premier score</b> de l'archer : son premier départ (date du départ dans
+        <p class="eq-muted">Pour les équipes, seul compte, <b>avec chaque arme</b>, le <b>premier score</b> de l'archer : son premier départ (date du départ dans
             Ianseo si elle est saisie, sinon numéro du départ). Sur ses autres inscriptions, toutes les cases équipe doivent être à <b>non</b>.</p>
         <?php if (!$dups['archers']): ?>
-            <div class="eq-banner eq-green">Aucun archer n'est inscrit plusieurs fois.</div>
+            <div class="eq-banner eq-green">Aucun archer n'est inscrit plusieurs fois avec la même arme.</div>
         <?php else: ?>
             <?php if ($dups['bad']): ?>
                 <div class="eq-banner eq-orange"><b><?= $dups['bad'] ?> inscription(s) en défaut.</b> Case « Équipe » : composez la catégorie dans
-                    l'assistant en mode « classe et division », il la décoche. « Épreuves par équipes » et « Équipes mixtes » : le module n'y
-                    touche pas (finales) ; décochez-les dans Ianseo › Participants.</div>
+                    l'assistant en mode « classe et division », il la décoche. « Épreuves par équipes » et « Équipes mixtes » : composez
+                    l'épreuve dans l'assistant, ou décochez-les dans Ianseo › Participants.</div>
             <?php else: ?>
                 <div class="eq-banner eq-green">Toutes les inscriptions qui ne comptent pas ont leurs cases équipe à non.</div>
             <?php endif; ?>
@@ -59,29 +59,6 @@ include('Common/Templates/head.php');
             </div>
             <?php if (count($log) === 100): ?><p class="eq-muted">Les 100 dernières lignes.</p><?php endif; ?>
         <?php endif; ?>
-    </section>
-
-    <section class="eq-card" id="garde-fou">
-        <h3>Garde-fou</h3>
-        <?php $lvl = ['green' => 'vert', 'orange' => 'orange', 'red' => 'rouge'][$GUARD['level']]; ?>
-        <div class="eq-banner <?= ['green' => 'eq-green', 'orange' => 'eq-orange', 'red' => 'eq-red'][$GUARD['level']] ?>">
-            <b><?= ucfirst($lvl) ?></b> (Ianseo <?= Equipe_h($GUARD['version']) ?>) : <?= [
-                'green' => 'toutes les vérifications passent, le module peut écrire.',
-                'orange' => 'version d\'Ianseo non validée, mais le code surveillé est identique : le module reste utilisable.',
-                'red' => 'le module est en lecture seule.'][$GUARD['level']] ?></div>
-        <details <?= $GUARD['level'] === 'green' ? '' : 'open' ?>>
-            <summary>Détail des vérifications</summary>
-            <div class="eq-scroll">
-                <table class="eq-table">
-                    <tr><th>Contrôle</th><th>État</th><th>Détail</th></tr>
-                    <?php foreach ($GUARD['checks'] as $c): ?>
-                        <tr><td><?= Equipe_h($c['label']) ?></td>
-                            <td><span class="b <?= $c['level'] === 'green' ? 'ok' : ($c['level'] === 'red' ? 'red' : 'orange') ?>"><?= Equipe_h($c['level']) ?></span></td>
-                            <td><?= Equipe_h($c['detail']) ?></td></tr>
-                    <?php endforeach; ?>
-                </table>
-            </div>
-        </details>
     </section>
 
     <?= Equipe_page_footer() ?>

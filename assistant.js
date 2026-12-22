@@ -8,7 +8,7 @@
  * Contrôles, pas ici.
  *
  * Équipe affichée : { sec (indice de section), club, n (numéro local), members }.
- * Mode classe : une équipe au plus par club et par section ; mode libre : plusieurs.
+ * Mode classe : une équipe au plus par club et par section ; modes libre et épreuve : plusieurs.
  * Sélection (S.sel) : ensemble d'archers d'un même club et d'une même section ;
  * Ctrl (ou Cmd) + clic en ajoute ou en retire un, puis un clic sur une case les déplace tous.
  */
@@ -18,10 +18,10 @@
     const C = window.EQUIPE;
     const STEPS = ['Mode', 'Catégories', 'Composition', 'Vérifier et appliquer'];
     const FIN = STEPS.length + 1;   // écran de fin, après l'application
-    const MODES = { classe: 'Par classe et division', libre: 'Libre' };
+    const MODES = { classe: 'Par classe et division', libre: 'Libre', epreuve: 'Épreuve par équipes' };
     const S = {
         init: null, step: 1, msg: null, mode: 'classe',
-        crit: { divs: [], classes: [] }, settings: { size_min: 3, size_max: 4 },
+        crit: { divs: [], classes: [], ev: '' }, settings: { size_min: 3, size_max: 4, armes: false },
         sections: [], teams: [], archers: {}, sel: new Set(), filter: '', nextN: 1,
         plan: null, confirm: false, busy: false, done: null,
     };
@@ -45,8 +45,10 @@
         }
     }
 
-    const params = () => ({ mode: S.mode, divs: S.crit.divs, classes: S.crit.classes, settings: S.settings });
-    const readOnly = () => !S.init.canWrite || (S.mode === 'classe' && S.init.state.locked);
+    const params = () => ({ mode: S.mode, divs: S.crit.divs, classes: S.crit.classes, ev: S.crit.ev, settings: S.settings });
+    const isEv = () => S.mode === 'epreuve';
+    const engaged = () => isEv() && S.sections.some((s) => s.engaged);
+    const readOnly = () => !S.init.canWrite || (S.mode !== 'libre' && S.init.state.locked) || engaged();
 
     // ── Rendu ────────────────────────────────────────────────────────────────
 
@@ -64,8 +66,9 @@
     /** Rappel du mode (et des critères à partir de la composition), avec retour pour les changer. */
     function modeLine() {
         let h = `<p class="eq-mode">Mode : <b>${esc(MODES[S.mode])}</b> <button class="eq-link" data-act="to1">changer</button>`;
-        if (S.step > 2) {
-            h += ` · ${esc(S.crit.divs.join(', '))} · ${esc(S.crit.classes.join(', '))} · ${S.settings.size_min} à ${S.settings.size_max} archers
+        if (S.step > 2 && isEv()) h += ` · <b>${esc(S.crit.ev)}</b> <button class="eq-link" data-act="to2">changer</button>`;
+        else if (S.step > 2) {
+            h += ` · ${esc(S.crit.divs.join(', '))} · ${esc(S.crit.classes.join(', '))} · ${S.settings.size_min} à ${S.settings.size_max} archers${S.mode === 'libre' && S.settings.armes ? ' · armes différentes autorisées' : ''}
                 <button class="eq-link" data-act="to2">changer</button>`;
         }
         return h + '</p>';
@@ -82,6 +85,7 @@
         `<div class="eq-banner ${{ error: 'eq-red', warn: 'eq-orange' }[lvl] || 'eq-info'}">${esc(m)}</div>`).join('');
 
     function nativePrintUrl() {
+        if (isEv()) return C.printEvents;
         const q = S.crit.divs.map((d) => 'Divisions[]=' + encodeURIComponent(d))
             .concat(S.crit.classes.map((c) => 'Classes[]=' + encodeURIComponent(c)));
         return C.print + (q.length ? '?' + q.join('&') : '');
@@ -100,6 +104,10 @@
             + card('libre', 'Libre',
                 'Des archers d\'un même club et d\'une même arme, quelle que soit leur classe, s\'ils tirent à la même distance sur le même blason.',
                 'Exemple : un S1H, un S3H et un U21H en arc classique', 'Classement : fait par le module (Hommes, Femmes, Mixte) ; Ianseo n\'est pas modifié')
+            + card('epreuve', 'Épreuve par équipes',
+                'Les équipes d\'une épreuve déjà créée dans Ianseo : équipes de finales, doubles mixtes. Le module règle la case et le numéro d\'équipe des archers.',
+                'Exemple : un double mixte, une femme et un homme du même club',
+                S.init.events.length ? `Classement : celui d\'Ianseo · ${S.init.events.length} épreuve(s) dans cette compétition` : 'Aucune épreuve par équipes dans cette compétition')
             + `</div><div class="eq-actions"><a class="eq-btn ghost" href="${esc(C.home)}">← Retour au tableau de bord</a></div>`;
     }
 
@@ -107,7 +115,24 @@
 
     const catCount = (div, cls) => S.init.counts[div + cls] || 0;
 
+    /** Choix de l'épreuve par équipes (une à la fois). */
+    function step2Event() {
+        const E = S.init.events;
+        let h = '<div class="eq-card"><h3>Épreuve par équipes</h3>';
+        if (!E.length) h += `<p>Cette compétition n'a pas d'épreuve par équipes. Créez-la d'abord dans Ianseo, avec ses catégories :
+            <a href="${esc(C.events)}">Compétition › Finales par équipes › Gérer les épreuves</a>.</p>`;
+        else {
+            h += '<div class="eq-scroll"><table class="eq-table"><tr><th>Épreuve</th><th>Une équipe</th><th>Archers possibles</th><th>Équipes actuelles</th></tr>'
+                + E.map((e) => `<tr><td><label class="eq-check${S.crit.ev === e.code ? ' on' : ''}"><input type="radio" name="eq-ev" data-field="ev" value="${esc(e.code)}" ${S.crit.ev === e.code ? 'checked' : ''}>
+                    ${esc(e.code)} — ${esc(e.name)}</label>${e.engaged ? ' <span class="b orange">Matchs établis : lecture seule</span>' : ''}</td>
+                    <td>${esc(e.need)}</td><td>${e.archers}</td><td>${e.teams}</td></tr>`).join('') + '</table></div>';
+        }
+        return h + `</div><div class="eq-actions"><button class="ghost" data-act="to1">← Mode</button><span class="eq-grow"></span>
+            <button data-act="load" ${E.some((e) => e.code === S.crit.ev) ? '' : 'disabled'}>Composer les équipes →</button></div>`;
+    }
+
     function step2() {
+        if (isEv()) return step2Event();
         const I = S.init;
         const box = (field, id, label, checked, n) =>
             `<label class="eq-check${checked ? ' on' : ''}"><input type="checkbox" data-field="${field}" value="${esc(id)}" ${checked ? 'checked' : ''}> ${esc(label)}${n !== undefined ? ` <span class="b">${n}</span>` : ''}</label>`;
@@ -130,7 +155,11 @@
             <div class="eq-card"><h3>Archers par équipe</h3>
             de <input type="number" min="3" max="8" data-field="s-min" value="${S.settings.size_min}" aria-label="Minimum">
             à <input type="number" min="3" max="8" data-field="s-max" value="${S.settings.size_max}" aria-label="Maximum">
-            <span class="eq-muted">Au-delà de 3 : remplaçants. Les 3 meilleurs scores comptent.</span></div></div>`;
+            <span class="eq-muted">Au-delà de 3 : remplaçants. Les 3 meilleurs scores comptent.</span></div>
+            ${S.mode === 'libre' ? `<div class="eq-card"><h3>Armes différentes</h3>
+            <label class="eq-check"><input type="checkbox" data-field="armes" ${S.settings.armes ? 'checked' : ''}> Autoriser des armes différentes dans une même équipe</label>
+            <p class="eq-muted">Même distance et même taille de blason toujours exigées. La FFTA ne l'autorise pas sur cible : ces équipes ont leur propre
+            classement, « Armes mélangées ».</p></div>` : ''}</div>`;
 
         // Votre sélection : archers et catégories retenus par les cases cochées.
         const cats = [];
@@ -146,7 +175,18 @@
 
     // ── Étape 3 : composition ────────────────────────────────────────────────
 
-    function teamChecks(members) {
+    /** Épreuve : ce qui manque à une équipe, ou '' (même règle que le serveur). */
+    function evMissing(members, s) {
+        if (s.partial && members.length >= 2) return '';
+        return Object.entries(s.need).map(([g, need]) => [need - members.filter((id) => S.archers[id].g === +g).length, s.labels[g]])
+            .filter(([n]) => n > 0).map(([n, l]) => `${n} ${l}${n > 1 ? 's' : ''}`).join(' et ');
+    }
+
+    function teamChecks(members, si) {
+        if (isEv()) {
+            const miss = evMissing(members, S.sections[si]);
+            return miss ? [`il manque ${miss} : équipe non formée`] : [];
+        }
         const n = members.length;
         if (n < 3) return ['moins de 3 archers : équipe non classée'];
         if (n < S.settings.size_min) return [`minimum ${S.settings.size_min}`];
@@ -154,7 +194,18 @@
         return [];
     }
 
-    function teamScore(members) {
+    function teamScore(members, si) {
+        if (isEv()) {
+            const s = S.sections[si];
+            if (evMissing(members, s)) return null;
+            let sum = 0;
+            for (const [g, need] of Object.entries(s.need)) {
+                const list = members.map((id) => S.archers[id]).filter((a) => a.g === +g && a.score > 0).map((a) => a.score).sort((a, b) => b - a);
+                if (list.length < need && !s.partial) return null;
+                sum += list.slice(0, need).reduce((a, b) => a + b, 0);
+            }
+            return sum || null;
+        }
         const s = members.map((id) => S.archers[id]).filter((a) => a.score > 0).map((a) => a.score).sort((a, b) => b - a);
         return s.length >= 3 ? s[0] + s[1] + s[2] : null;
     }
@@ -162,7 +213,7 @@
     function chip(a) {
         return `<div class="chip ${S.sel.has(a.id) ? 'sel' : ''}" draggable="true" data-act="chip" data-id="${a.id}">
             <span class="sx-${a.sex}">${a.sex === 1 ? '♀' : '♂'}</span> ${esc(a.name)}
-            ${S.mode === 'libre' ? `<span class="b">${esc(a.cls)}</span>` : ''}${S.init.state.started ? ` <b class="sc">${a.score}</b>` : ''}</div>`;
+            ${S.mode !== 'classe' ? `<span class="b">${esc((S.mode === 'libre' && S.settings.armes ? a.div : '') + a.cls)}</span>` : ''}${S.init.state.started ? ` <b class="sc">${a.score}</b>` : ''}</div>`;
     }
 
     /** Classement où ira une équipe libre : Hommes, Femmes ou Mixte (même règle que le serveur). */
@@ -173,13 +224,15 @@
     }
 
     function teamBox(t, si, club, target, ro) {
-        const w = teamChecks(t.members);
-        const sc = S.init.state.started ? teamScore(t.members) : null;
+        const w = teamChecks(t.members, si);
+        const sc = S.init.state.started ? teamScore(t.members, si) : null;
+        const several = S.mode !== 'classe';
+        const armes = S.mode === 'libre' && new Set(t.members.map((id) => S.archers[id].div)).size > 1;
         const sex = S.mode === 'libre' ? teamSex(t.members) : '';
         return `<div class="eq-box team ${w.length ? 'bad' : 'ok'} ${target ? 'target' : ''}" data-drop="${si}|${club}|${t.n}" data-act="box">
-            <div class="t">Équipe${S.mode === 'libre' ? ' ' + t.label : ''} <span class="b">${t.members.length}</span>${sc !== null ? ` <span class="b blue">${sc}</span>` : ''}
-            ${sex ? `<span class="b ${sex === 'Mixte' ? 'orange' : ''}" title="Classement où ira l'équipe">${sex}</span>` : ''}
-            ${S.mode === 'libre' ? `<button class="ghost small" data-act="del-team" data-n="${t.n}" title="Supprimer l'équipe" ${ro ? 'disabled' : ''}>×</button>` : ''}</div>
+            <div class="t">Équipe${several ? ' ' + t.label : ''} <span class="b">${t.members.length}</span>${sc !== null ? ` <span class="b blue">${sc}</span>` : ''}
+            ${sex ? `<span class="b ${sex === 'Mixte' ? 'orange' : ''}" title="Classement où ira l'équipe">${sex}</span>` : ''}${armes ? '<span class="b orange" title="Classement à part">Armes mélangées</span>' : ''}
+            ${several ? `<button class="ghost small" data-act="del-team" data-n="${t.n}" title="Supprimer l'équipe" ${ro ? 'disabled' : ''}>×</button>` : ''}</div>
             ${t.members.map((id) => chip(S.archers[id])).join('') || '<span class="eq-muted">Déposez des archers ici</span>'}
             ${w.length ? `<div class="w">⚠ ${esc(w.join(' · '))}</div>` : ''}</div>`;
     }
@@ -193,13 +246,14 @@
             <details class="eq-how"${S.how ? ' open' : ''}><summary data-act="how">Comment faire ?</summary><ul>
             <li>Glissez un archer dans une équipe, ou touchez-le puis touchez la case.</li>
             <li><b>Ctrl + clic</b> (Cmd sur Mac) : plusieurs archers du même club, déplacés ensemble ; Échap : tout désélectionner.</li>
-            <li>${S.mode === 'classe' ? 'Au départ : les archers cochés « Équipe » dans Ianseo (moins de 3 dans le club : non retenus).' : 'Au départ : les équipes libres déjà enregistrées.'}</li>
+            <li>${S.mode === 'classe' ? 'Au départ : les archers cochés « Équipe » dans Ianseo (moins de 3 dans le club : non retenus).' : isEv() ? 'Au départ : les équipes qu\'Ianseo forme aujourd\'hui pour cette épreuve.' : 'Au départ : les équipes libres déjà enregistrées.'}</li>
             <li>Proposition automatique : ${S.init.state.started ? 'par score' : 'par ordre d\'inscription'}${S.mode === 'libre' ? ', hommes et femmes séparés. Une équipe qui mêle hommes et femmes va dans le classement « Mixte »' : ''}.</li>
             </ul></details></div>
-            ${ro ? '<div class="eq-banner eq-red">Lecture seule (droits, verrou ou garde-fou).</div>' : ''}</div>`;
+            ${ro ? `<div class="eq-banner eq-red">${engaged() ? 'Lecture seule : les matchs de cette épreuve sont établis. Ses équipes se changent dans Ianseo (Finales par équipes).' : 'Lecture seule (droits ou liste des participants verrouillée).'}</div>` : ''}</div>`;
         if (!S.sections.length) h += '<div class="eq-card eq-muted">Aucun archer dans ces catégories.</div>';
+        if (isEv()) h += '<div class="eq-banner eq-info">Ianseo n\'a qu\'une case et un numéro d\'équipe par archer, communs à toutes les épreuves : l\'étape « Vérifier » signale si une autre épreuve change.</div>';
         S.sections.forEach((s, si) => {
-            const nTeams = S.teams.filter((t) => t.sec === si && t.members.length >= 3).length;
+            const nTeams = S.teams.filter((t) => t.sec === si && (isEv() ? !evMissing(t.members, s) : t.members.length >= 3)).length;
             h += `<section class="eq-cat"><h3>${esc(s.title)}${s.sub ? ` <span class="b">${esc(s.sub)}</span>` : ''}
                 <span class="eq-muted">${s.clubs.length} club(s), ${nTeams} équipe(s)</span></h3>
                 ${s.known ? '' : '<div class="eq-banner eq-orange">Distance ou blason inconnu pour ces archers : vérifiez la configuration dans Ianseo.</div>'}`;
@@ -214,7 +268,7 @@
                     boxes = `<div class="eq-box team ${target ? 'target' : ''}" data-drop="${si}|${club.id}|new" data-act="box">
                         <div class="t">Équipe <span class="b">0</span></div><span class="eq-muted">Pas d'équipe</span></div>`;
                 }
-                if (S.mode === 'libre') boxes += `<div><button class="ghost small" data-act="add-team" data-sec="${si}" data-club="${club.id}" ${ro ? 'disabled' : ''}>+ Équipe</button></div>`;
+                if (S.mode !== 'classe') boxes += `<div><button class="ghost small" data-act="add-team" data-sec="${si}" data-club="${club.id}" ${ro ? 'disabled' : ''}>+ Équipe</button></div>`;
                 h += `<div class="eq-club" data-search="${esc((club.name + ' ' + club.code + ' ' + club.archers.map((a) => a.name).join(' ')).toLowerCase())}">
                     <div class="eq-club-name"><b>${esc(club.name)}</b><br><span class="eq-muted">${esc(club.code)}</span>
                     ${club.native ? `<br><span class="b blue" title="Classement par équipes actuel d'Ianseo">Ianseo : ${club.native.rank || '—'}ᵉ, ${club.native.score}</span>` : ''}</div>
@@ -274,7 +328,7 @@
         const nAlerts = P.sections.reduce((n, s) => n + s.teams.filter((t) => t.alerts.length).length, 0) + (P.alerts || []).length;
         const kpi = (n, label) => `<div class="eq-kpi"><b>${n}</b><span class="eq-muted">${label}</span></div>`;
         let h = '<div class="eq-kpis">' + kpi(nTeams, 'équipe(s)')
-            + (P.mode === 'classe' ? kpi(P.changes.length, 'archer(s) modifié(s) dans Ianseo') : kpi(P.replaced.length, 'équipe(s) libre(s) remplacée(s)'))
+            + (P.mode !== 'libre' ? kpi(P.changes.length, 'archer(s) modifié(s) dans Ianseo') : kpi(P.replaced.length, 'équipe(s) libre(s) remplacée(s)'))
             + kpi(nAlerts, 'alerte(s) à regarder') + '</div>';
         h += alertsHtml(P.alerts);
         if (!P.sections.length) h += '<div class="eq-card eq-muted">Aucune équipe.</div>';
@@ -282,14 +336,14 @@
             h += `<div class="eq-card"><h3>${esc(s.label)}${s.sub ? ` <span class="b">${esc(s.sub)}</span>` : ''}</h3>`;
             if (!s.teams.length) h += '<p class="eq-muted">Aucune équipe.</p>';
             else {
-                h += `<table class="eq-table"><tr><th>Rang${started ? '' : ' prévu'}</th><th>Équipe</th><th>Archers</th>
-                    ${started ? (P.mode === 'classe' ? '<th>Score actuel → prévu</th>' : '<th>Score</th>') : ''}<th>Contrôles</th></tr>`
+                h += `<table class="eq-table"><tr><th class="num">Rang${started ? '' : ' prévu'}</th><th>Équipe</th><th>Archers</th>
+                    ${started ? (P.mode !== 'libre' ? '<th class="num">Score actuel → prévu</th>' : '<th class="num">Score</th>') : ''}<th>Contrôles</th></tr>`
                     + s.teams.map((t) => `<tr><td class="num">${t.rank ?? '—'}</td><td>${esc(t.name)}</td>
                         <td>${t.members.map((m) => started && t.retained.includes(m) ? `<b>${esc(m)}</b>` : esc(m)).join('<br>')}</td>
-                        ${started ? `<td class="num">${P.mode === 'classe' ? `${t.before ?? '—'} → ` : ''}<b>${t.score ?? '—'}</b></td>` : ''}
+                        ${started ? `<td class="num">${P.mode !== 'libre' ? `${t.before ?? '—'} → ` : ''}<b>${t.score ?? '—'}</b></td>` : ''}
                         <td>${t.alerts.length ? t.alerts.map((a) => `<span class="b orange">${esc(a)}</span>`).join('<br>') : '<span class="b ok">OK</span>'}</td></tr>`).join('')
                     + '</table>';
-                if (started) h += '<p class="eq-muted">En gras : les 3 meilleurs scores, ceux qui comptent.</p>';
+                if (started) h += '<p class="eq-muted">En gras : les scores qui comptent.</p>';
                 else h += '<p class="eq-muted">Avant le tir, le rang n\'a pas de sens : il apparaîtra avec les scores.</p>';
             }
             if (s.gone && s.gone.length) h += `<div class="eq-banner eq-orange">Équipe(s) actuellement classée(s) qui disparaîtront : ${esc(s.gone.join(', '))}</div>`;
@@ -304,28 +358,35 @@
                         <td><span class="eq-old">${c.old ? 'oui' : 'non'}</span> → <span class="eq-new">${c.new ? 'oui' : 'non'}</span></td></tr>`).join('') + '</table></details>';
             }
             h += '</div>';
+        } else if (P.mode === 'epreuve') {
+            const v = (c, k) => (c[k] ? 'oui' : 'non') + (c[k + 'Sub'] ? `, n° ${c[k + 'Sub']}` : '');
+            h += `<div class="eq-card"><h3>Ce qui change dans Ianseo : case et numéro d'équipe de ${P.changes.length} archer(s)</h3>`
+                + (P.changes.length ? '<details><summary>Voir le détail</summary><table class="eq-table"><tr><th>Archer</th><th>Club</th><th>Catégorie</th><th>Dans l\'épreuve</th></tr>'
+                    + P.changes.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.club)}</td><td>${esc(c.cat)}${c.why ? ` <span class="b orange">${esc(c.why)}</span>` : ''}</td>
+                        <td><span class="eq-old">${v(c, 'old')}</span> → <span class="eq-new">${v(c, 'new')}</span></td></tr>`).join('') + '</table></details>'
+                    : '<p class="eq-muted">Rien : les équipes sont déjà celles-ci.</p>') + '</div>';
         } else {
             h += `<div class="eq-card"><h3>Équipes libres déjà enregistrées remplacées : ${P.replaced.length}</h3>
                 ${P.replaced.length ? '<ul>' + P.replaced.map((r) => `<li>${esc(r)}</li>`).join('') + '</ul>' : '<p class="eq-muted">Aucune.</p>'}
                 <p class="eq-muted">Rien n'est écrit dans les tables d'Ianseo : les équipes libres sont gardées par le module.</p></div>`;
         }
-        const needConfirm = P.mode === 'classe' && P.state === 'STARTED';
+        const needConfirm = P.mode !== 'libre' && P.state === 'STARTED';
         h += `<div class="eq-save"><span><b>Avant d'appliquer : avez-vous sauvegardé la compétition ?</b> Le module est indépendant d'Ianseo,
             sans garantie. Vous pourrez annuler cette application depuis le tableau de bord.</span>
             <a class="eq-btn ghost" href="${esc(C.export)}" target="_blank">Exporter la compétition</a></div>`;
         return h + `<div class="eq-actions"><button class="ghost" data-act="to3">← Composition</button><span class="eq-grow"></span>
             ${needConfirm ? `<label class="eq-check eq-banner eq-red" style="margin:0"><input type="checkbox" data-field="confirm" ${S.confirm ? 'checked' : ''}>
                 Je confirme : le tir a commencé</label>` : ''}
-            <button data-act="apply" ${P.ok && !readOnly() && !S.busy && (!needConfirm || S.confirm) ? '' : 'disabled'}>${P.mode === 'classe' ? 'Appliquer' : 'Enregistrer les équipes'}</button></div>`;
+            <button data-act="apply" ${P.ok && !readOnly() && !S.busy && (!needConfirm || S.confirm) ? '' : 'disabled'}>${P.mode !== 'libre' ? 'Appliquer' : 'Enregistrer les équipes'}</button></div>`;
     }
 
     // ── Fin : après l'application ────────────────────────────────────────────
 
     function stepFin() {
-        return `<div class="eq-card eq-fin" role="status"><h3>${S.mode === 'classe' ? 'Équipes appliquées' : 'Équipes enregistrées'}</h3>
+        return `<div class="eq-card eq-fin" role="status"><h3>${S.mode !== 'libre' ? 'Équipes appliquées' : 'Équipes enregistrées'}</h3>
             <p>${esc(S.done)}</p>
             <div class="eq-actions"><a class="eq-btn" href="${esc(C.home)}">Retour au tableau de bord</a>
-            ${S.mode === 'classe' ? `<a class="eq-btn ghost" href="${esc(nativePrintUrl())}" target="_blank">Imprimer le classement (Ianseo)</a>`
+            ${S.mode !== 'libre' ? `<a class="eq-btn ghost" href="${esc(nativePrintUrl())}" target="_blank">Imprimer le classement (Ianseo)</a>`
                 : `<a class="eq-btn ghost" href="${esc(C.teamsPdf)}" target="_blank">Imprimer le classement (PDF)</a>`}
             <button class="ghost" data-act="to1">Composer d'autres équipes</button></div>
             <p class="eq-muted">Une erreur ? « Annuler cette application » sur le <a href="${esc(C.home)}">tableau de bord</a>.</p></div>`;
@@ -344,6 +405,7 @@
         'pick-mode'(el) {
             S.mode = el.dataset.mode;
             S.done = null;
+            if (isEv() && S.init.events.length === 1) S.crit.ev = S.init.events[0].code;
             go(2);
         },
         how(el, ev) {
@@ -448,7 +510,9 @@
         const cls = new Set(S.init.classes.map((c) => c.id));
         S.crit.divs = (p.divs || []).filter((d) => divs.has(d));
         S.crit.classes = (p.classes || []).filter((c) => cls.has(c));
-        if (p.compose && S.crit.divs.length && S.crit.classes.length) await ACTIONS.load();
+        S.settings.armes = !!p.armes && p.mode === 'libre';
+        if (S.init.events.some((e) => e.code === p.ev)) S.crit.ev = p.ev;
+        if (p.compose && (isEv() ? S.crit.ev : S.crit.divs.length && S.crit.classes.length)) await ACTIONS.load();
         else go(p.mode ? 2 : 1);
     }
 
@@ -462,6 +526,8 @@
         }
         else if (f === 's-min') { S.settings.size_min = num(el.value, 3, 8); if (S.settings.size_max < S.settings.size_min) S.settings.size_max = S.settings.size_min; }
         else if (f === 's-max') { S.settings.size_max = num(el.value, S.settings.size_min, 8); }
+        else if (f === 'armes') S.settings.armes = el.checked;
+        else if (f === 'ev') { S.crit.ev = el.value; render(); }
         else if (f === 'filter') { S.filter = el.value; applyFilter(); }
         else if (f === 'confirm') { S.confirm = el.checked; render(); }
     }

@@ -14,8 +14,13 @@
  *    les mêmes conditions (mêmes distances, même blason). Ianseo ne sait pas
  *    les classer : le module les garde dans ses paramètres (ModulesParameters
  *    'Libres') et calcule leur classement (3 meilleurs scores, 10, 9).
- *    Rien n'est écrit dans les tables d'Ianseo.
+ *    Rien n'est écrit dans les tables d'Ianseo. En option : armes différentes
+ *    dans une même équipe (même distance et même taille de blason).
+ *
+ *  - « epreuve » : équipes d'une épreuve par équipes d'Ianseo (finales,
+ *    doubles mixtes) : voir lib/epreuves.php.
  */
+require_once __DIR__ . '/lib/epreuves.php';
 
 const EQUIPE_MODULE = 'Equipe';
 const EQUIPE_LOG_MAX = 500;
@@ -55,13 +60,13 @@ function Equipe_user()
     return trim((string) $u) !== '' ? (string) $u : 'poste ' . ($_SERVER['REMOTE_ADDR'] ?? '?');
 }
 
-/** Réglages reçus du navigateur : archers par équipe, bornés. */
+/** Réglages reçus du navigateur : archers par équipe, bornés ; armes différentes autorisées (mode libre). */
 function Equipe_settings($s)
 {
     $s = is_array($s) ? $s : [];
     $min = max(3, min(8, intval($s['size_min'] ?? 3)));
     $max = max($min, min(8, intval($s['size_max'] ?? 4)));
-    return ['size_min' => $min, 'size_max' => $max];
+    return ['size_min' => $min, 'size_max' => $max, 'armes' => !empty($s['armes'])];
 }
 
 // ── Lecture ──────────────────────────────────────────────────────────────────
@@ -70,7 +75,7 @@ function Equipe_tournament()
 {
     static $t = null;
     if ($t !== null) return $t;
-    $rs = safe_r_SQL("SELECT ToId, ToCode, ToName, ToType, ToNumDist FROM Tournament WHERE ToId=" . Equipe_tour_id());
+    $rs = safe_r_SQL("SELECT ToId, ToCode, ToName, ToType, ToNumDist, ToElabTeam, ToGolds, ToXNine FROM Tournament WHERE ToId=" . Equipe_tour_id());
     return $t = (safe_fetch($rs) ?: null);
 }
 
@@ -112,8 +117,8 @@ function Equipe_countries()
 /**
  * Inscrits de la compétition avec leur score de qualification.
  *
- * Un archer inscrit plusieurs fois (même licence, départs différents) ne compte
- * pour les équipes que sur son PREMIER départ, celui où il tire son premier
+ * Un archer inscrit plusieurs fois avec la même arme (même licence, départs
+ * différents) ne compte pour les équipes que sur son PREMIER départ, celui où il tire son premier
  * score : date de début du départ dans Ianseo quand ses départs en ont une,
  * sinon numéro du départ (à départ égal : la première inscription ; sans
  * départ : après les autres). Ses autres inscriptions ont 'dup' = EnId de
@@ -154,9 +159,9 @@ function Equipe_entries()
             'score' => intval($r->QuScore), 'gold' => intval($r->QuGold), 'xnine' => intval($r->QuXnine), 'hits' => intval($r->QuHits),
         ];
         $code = strtoupper(trim((string) $r->EnCode));
-        if ($code !== '' && intval($r->EnAthlete) === 1) $byCode[$code][] = $id;
+        if ($code !== '' && intval($r->EnAthlete) === 1) $byCode[$code . '|' . $r->EnDivision][] = $id; // par arme : FFTA 2027, C.14
     }
-    // Inscriptions multiples : seule la première (départ tiré le plus tôt) compte.
+    // Inscriptions multiples avec une même arme : seule la première (départ tiré le plus tôt) compte.
     foreach ($byCode as $ids) {
         if (count($ids) < 2) continue;
         // Dates de départ comparées seulement si tous ses départs en ont une.
@@ -177,6 +182,24 @@ function Equipe_entries()
     return $out;
 }
 
+/** Même personne (licence), quelle que soit l'arme : un archer peut tirer deux départs avec deux armes. */
+function Equipe_who($e)
+{
+    $code = strtoupper(trim((string) $e['code']));
+    return $code !== '' ? $code : '#' . $e['id'];
+}
+
+/** Garde une seule inscription par personne (la première de la liste). */
+function Equipe_once(array $ids, array $entries)
+{
+    $seen = [];
+    return array_values(array_filter($ids, function ($id) use ($entries, &$seen) {
+        $w = Equipe_who($entries[$id]);
+        if (isset($seen[$w])) return false;
+        return $seen[$w] = true;
+    }));
+}
+
 /** Catégorie d'équipe d'Ianseo : division + classe (ex. « CLS1H »). */
 function Equipe_cat($e)
 {
@@ -192,8 +215,8 @@ function Equipe_person($e)
 /**
  * Contrôle des archers inscrits plusieurs fois, sur toute la compétition.
  *
- * Règle : pour les équipes, seul compte le premier score de l'archer (son
- * premier départ). Ses autres inscriptions doivent donc avoir toutes leurs
+ * Règle : pour les équipes, seul compte, avec chaque arme, le premier score de
+ * l'archer (son premier départ). Ses autres inscriptions doivent donc avoir toutes leurs
  * cases équipe à 0 : « Équipe » (EnTeamClEvent, classement division/classe),
  * épreuves par équipes (EnTeamFEvent) et équipes mixtes (EnTeamMixEvent).
  * Lecture seule : le module ne corrige que la case « Équipe », quand la
@@ -289,15 +312,17 @@ function Equipe_faces()
     $n = max(1, min(8, intval(Equipe_tournament()->ToNumDist ?? 1)));
     $rs = safe_r_SQL("SELECT * FROM TargetFaces WHERE TfTournament=" . Equipe_tour_id() . " ORDER BY TfId");
     while ($r = safe_fetch($rs)) {
-        $def = [];
+        $def = $sizes = [];
         for ($i = 1; $i <= $n; $i++) {
             $type = intval($r->{"TfT$i"});
             $def[] = (EQUIPE_FACE_SAME[$type] ?? $type) . ':' . intval($r->{"TfW$i"});
+            $sizes[] = intval($r->{"TfW$i"});
         }
         $faces[intval($r->TfId)] = [
             'name' => $r->TfName,
             're' => $r->TfRegExp !== '' ? '/' . str_replace('/', '\/', $r->TfRegExp) . '/i' : Equipe_like_re($r->TfClasses),
             'def' => implode(',', $def),
+            'sizes' => implode(',', $sizes),
             'default' => (string) $r->TfDefault === '1',
         ];
     }
@@ -325,17 +350,20 @@ function Equipe_face($e)
  * EQUIPE_FACE_SAME). Deux archers ne peuvent être dans la même équipe libre
  * que si leurs clés sont égales.
  *
+ * $armes = true : armes différentes autorisées. L'arme sort de la clé, et le
+ * blason se compare par sa taille seule (celui des poulies a ses propres zones).
+ *
  * @return array [key, base (arme — distances), face (nom du blason), known]
  *         known=false si distance ou blason inconnu
  */
-function Equipe_conditions($e)
+function Equipe_conditions($e, $armes = false)
 {
     $d = Equipe_distances($e['div'], $e['cls']);
     $f = Equipe_face($e);
     $divs = Equipe_divisions();
     return [
-        'key' => $e['div'] . '|' . ($d ? implode(',', $d) : '?' . $e['cls']) . '|' . ($f ? $f['def'] : '?' . $e['cls']),
-        'base' => ($divs[$e['div']] ?? $e['div']) . ' — ' . ($d ? Equipe_distance_label($d) : 'distance inconnue'),
+        'key' => ($armes ? '~' : $e['div']) . '|' . ($d ? implode(',', $d) : '?' . $e['cls']) . '|' . ($f ? ($armes ? $f['sizes'] : $f['def']) : '?' . $e['cls']),
+        'base' => ($armes ? 'Armes mélangées' : ($divs[$e['div']] ?? $e['div'])) . ' — ' . ($d ? Equipe_distance_label($d) : 'distance inconnue'),
         'face' => $f ? $f['name'] : 'blason inconnu',
         'known' => $d !== null && $f !== null,
     ];
@@ -411,7 +439,7 @@ function Equipe_rank(array $rows)
  *
  * @return array cat => club => [score, rank, members => [EnId…]]
  */
-function Equipe_native_teams(array $cats = null)
+function Equipe_native_teams(?array $cats = null)
 {
     $out = [];
     $tour = Equipe_tour_id();
@@ -442,11 +470,12 @@ function Equipe_check_size(array $members, array $settings)
  * Archers retenus par les critères, rangés par section puis par club.
  *
  *   mode classe : une section par catégorie (division + classe)
- *   mode libre  : une section par conditions de tir (arme, distances, blason)
+ *   mode libre  : une section par conditions de tir (arme, distances, blason ;
+ *                 sans l'arme si $armes)
  *
  * @return array clé => [key, label, sub, classes[], known, clubs => club => [EnId…]]
  */
-function Equipe_sections($mode, array $divs, array $cls, array $entries)
+function Equipe_sections($mode, array $divs, array $cls, array $entries, $armes = false)
 {
     $divisions = Equipe_divisions();
     $classes = Equipe_classes();
@@ -456,7 +485,8 @@ function Equipe_sections($mode, array $divs, array $cls, array $entries)
     foreach ($entries as $id => $e) {
         if (!$e['counted'] || !isset($divs[$e['div']], $cls[$e['cls']])) continue;
         if ($mode === 'libre') {
-            $c = Equipe_conditions($e);
+            $c = Equipe_conditions($e, $armes);
+            if ($armes) $c['base'] = str_replace('Armes mélangées', 'Toutes armes', $c['base']); // pas encore d'équipe : simple liste d'archers
             $key = $c['key'];
             if (!isset($out[$key])) $out[$key] = ['key' => $key, 'div' => $e['div'], 'base' => $c['base'], 'faces' => [], 'sub' => '', 'classes' => [], 'known' => $c['known'], 'clubs' => []];
             $out[$key]['faces'][$c['face']] = true;
@@ -487,14 +517,13 @@ function Equipe_sections($mode, array $divs, array $cls, array $entries)
 }
 
 /** Section d'un archer selon le mode. */
-function Equipe_section_key($mode, $e)
+function Equipe_section_key($mode, $e, $armes = false)
 {
-    return $mode === 'libre' ? Equipe_conditions($e)['key'] : Equipe_cat($e);
+    return $mode === 'libre' ? Equipe_conditions($e, $armes)['key'] : Equipe_cat($e);
 }
 
 // ── Équipes libres (paramètres du module) ────────────────────────────────────
 
-/** Équipes libres enregistrées : [[club, members => [EnId…]], …]. */
 /**
  * Identité stable d'un inscrit : licence, arme, classe, nom, prénom. Sert à
  * retrouver les archers des équipes libres quand leur EnId a changé : à
@@ -552,9 +581,14 @@ function Equipe_free_write(array $teams)
 
 /**
  * Classement des équipes libres, par conditions de tir et par sexe
- * (Hommes, Femmes, Mixte).
+ * (Hommes, Femmes, Mixte). Une équipe qui réunit plusieurs armes va dans un
+ * classement « Armes mélangées », à part.
  *
- * @return array [[label, classes, teams => [[rank, name, club, members, retained, score, gold, xnine, alerts]]], …]
+ * Règles FFTA 2027 : 3 meilleurs scores parmi 3 ou 4 archers (A.7.6), donc le
+ * remplaçant compte s'il est meilleur ; égalité au nombre de 10 puis de 10+ ou
+ * de 9 (B.6.5.1, colonnes d'Ianseo), sinon ex æquo.
+ *
+ * @return array [[label, classes, armes, teams => [[rank, name, club, members, retained, score, gold, xnine, alerts]]], …]
  */
 function Equipe_free_ranking(array $teams, array $entries, array $settings = ['size_min' => 3, 'size_max' => 4])
 {
@@ -567,20 +601,22 @@ function Equipe_free_ranking(array $teams, array $entries, array $settings = ['s
         // Inscription d'un archer inscrit plusieurs fois qui n'est pas son premier départ : ne compte pas.
         $ignored = array_values(array_filter($members, function ($id) use ($entries) { return $entries[$id]['dup'] > 0; }));
         $counted = array_values(array_diff($members, $ignored));
-        $c = Equipe_conditions($entries[$members[0]]);
+        $armes = count(array_unique(array_map(function ($id) use ($entries) { return $entries[$id]['div']; }, $members))) > 1;
+        $c = Equipe_conditions($entries[$members[0]], $armes);
         $sexes = array_unique(array_map(function ($id) use ($entries) { return $entries[$id]['sex']; }, $members));
         $sex = count($sexes) > 1 ? 'Mixte' : (reset($sexes) === 1 ? 'Femmes' : 'Hommes');
         $gk = $c['key'] . '|' . $sex;
-        if (!isset($groups[$gk])) $groups[$gk] = ['base' => $c['base'], 'sex' => $sex, 'faces' => [], 'classes' => [], 'teams' => []];
+        if (!isset($groups[$gk])) $groups[$gk] = ['base' => $c['base'], 'sex' => $sex, 'armes' => $armes, 'faces' => [], 'classes' => [], 'teams' => []];
         foreach ($members as $id) {
-            $groups[$gk]['classes'][$entries[$id]['cls']] = true;
+            $groups[$gk]['classes'][$armes ? Equipe_cat($entries[$id]) : $entries[$id]['cls']] = true;
             $groups[$gk]['faces'][Equipe_conditions($entries[$id])['face']] = true;
         }
         $club = intval($t['club']);
         $perClub[$gk][$club] = ($perClub[$gk][$club] ?? 0) + 1;
         $sc = Equipe_team_score($counted, $entries);
         $alerts = Equipe_check_size($counted, $settings);
-        foreach ($ignored as $id) $alerts[] = Equipe_person($entries[$id]) . ' ignoré : inscrit plusieurs fois, seul son premier départ compte';
+        if ($armes) $alerts[] = 'Armes mélangées : la FFTA ne l\'autorise pas dans une équipe de tir sur cible (sauf règle de votre concours)';
+        foreach ($ignored as $id) $alerts[] = Equipe_person($entries[$id]) . ' ignoré : inscrit plusieurs fois avec cette arme, seul son premier départ compte';
         $groups[$gk]['teams'][] = [
             'club' => $club, 'n' => $perClub[$gk][$club], 'clubName' => $countries[$club]['name'] ?? '?', 'clubCode' => $countries[$club]['code'] ?? '',
             'members' => $members, 'raw' => array_map('intval', (array) $t['members']), 'retained' => $sc['members'] ?? [],
@@ -614,8 +650,8 @@ function Equipe_plan($mode, array $divs, array $cls, $teamsIn, $settingsIn)
 {
     $mode = $mode === 'libre' ? 'libre' : 'classe';
     $entries = Equipe_entries();
-    $sections = Equipe_sections($mode, $divs, $cls, $entries);
     $settings = Equipe_settings($settingsIn);
+    $sections = Equipe_sections($mode, $divs, $cls, $entries, $settings['armes']);
     $countries = Equipe_countries();
     $state = Equipe_state();
     $alerts = [];
@@ -634,10 +670,10 @@ function Equipe_plan($mode, array $divs, array $cls, $teamsIn, $settingsIn)
             $id = intval($id);
             $e = $entries[$id] ?? null;
             if (!$e) { $err("Archer inconnu (n° $id)."); continue; }
-            $k = Equipe_section_key($mode, $e);
+            $k = Equipe_section_key($mode, $e, $settings['armes']);
             if ($e['dup']) {
                 $first = $entries[$e['dup']];
-                $err(Equipe_person($e) . ' (' . Equipe_cat($e) . ', départ ' . ($e['session'] ?: '?') . ') est inscrit plusieurs fois : '
+                $err(Equipe_person($e) . ' (' . Equipe_cat($e) . ', départ ' . ($e['session'] ?: '?') . ') est inscrit plusieurs fois avec cette arme : '
                     . 'seul son premier départ compte (départ ' . ($first['session'] ?: '?') . ', ' . Equipe_cat($first) . ').');
                 continue;
             }
@@ -646,7 +682,7 @@ function Equipe_plan($mode, array $divs, array $cls, $teamsIn, $settingsIn)
                 continue;
             }
             if ($sec !== null && $k !== $sec) {
-                $err(Equipe_person($e) . ' ne tire pas dans les mêmes conditions (arme, distance, blason) que ses équipiers.');
+                $err(Equipe_person($e) . ' ne tire pas dans les mêmes conditions (' . ($settings['armes'] ? '' : 'arme, ') . 'distance, blason) que ses équipiers.');
                 continue;
             }
             if (isset($placed[$id])) { $err(Equipe_person($e) . ' est placé deux fois.'); continue; }
@@ -655,6 +691,7 @@ function Equipe_plan($mode, array $divs, array $cls, $teamsIn, $settingsIn)
             $members[] = $id;
         }
         if (!$members) continue;
+        foreach (array_diff($members, Equipe_once($members, $entries)) as $id) $err(Equipe_person($entries[$id]) . ' est deux fois dans la même équipe, avec deux armes.');
         if ($mode === 'classe' && isset($teams[$sec . '#' . $club])) {
             $err('Deux équipes pour ' . ($countries[$club]['name'] ?? '?') . " en $sec : Ianseo n'en forme qu'une par club et par catégorie.");
             continue;
@@ -671,6 +708,10 @@ function Equipe_plan($mode, array $divs, array $cls, $teamsIn, $settingsIn)
     $replaced = [];
     $secOut = [];
     if ($mode === 'classe') {
+        if (intval(Equipe_tournament()->ToElabTeam ?? 0) !== 0) {
+            $alerts[] = ['warn', 'Cette compétition n\'utilise pas le calcul d\'équipes standard d\'Ianseo : le classement prévu ici peut différer du sien. '
+                . 'Après l\'application, vérifiez le classement par équipes dans Ianseo.'];
+        }
         // Nouvelles valeurs de la case « Équipe » des archers listés
         foreach ($sections as $s) {
             foreach ($s['clubs'] as $club => $ids) {
@@ -689,11 +730,11 @@ function Equipe_plan($mode, array $divs, array $cls, $teamsIn, $settingsIn)
             if (!$e['dup'] || $e['team'] !== 1 || !in_array($e['div'], $divs, true) || !in_array($e['cls'], $cls, true)) continue;
             $first = $entries[$e['dup']];
             $changes[] = ['id' => $id, 'name' => Equipe_person($e), 'club' => $countries[$e['club']]['name'] ?? '', 'cat' => Equipe_cat($e),
-                'old' => 1, 'new' => 0, 'why' => 'inscrit plusieurs fois : compte au départ ' . ($first['session'] ?: '?') . ' en ' . Equipe_cat($first)];
+                'old' => 1, 'new' => 0, 'why' => 'inscrit plusieurs fois avec cette arme : compte au départ ' . ($first['session'] ?: '?') . ' en ' . Equipe_cat($first)];
             $dupNames[] = Equipe_person($e) . ' (' . Equipe_cat($e) . ', départ ' . ($e['session'] ?: '?') . ')';
         }
         if ($dupNames) {
-            $alerts[] = ['info', 'Inscrits plusieurs fois : seul le premier départ compte pour les équipes. Case « Équipe » décochée pour '
+            $alerts[] = ['info', 'Inscrits plusieurs fois avec la même arme : seul le premier départ compte pour les équipes. Case « Équipe » décochée pour '
                 . implode(', ', $dupNames) . '.'];
         }
         // Classement prévu par catégorie (comme MakeTeams) et classement natif actuel
@@ -725,7 +766,7 @@ function Equipe_plan($mode, array $divs, array $cls, $teamsIn, $settingsIn)
                 $dupNames[] = Equipe_person($e) . ' (' . Equipe_cat($e) . ', départ ' . ($e['session'] ?: '?') . ')';
             }
         }
-        if ($dupNames) $alerts[] = ['info', 'Inscrits plusieurs fois : seul le premier départ compte, inscriptions ignorées : ' . implode(', ', $dupNames) . '.'];
+        if ($dupNames) $alerts[] = ['info', 'Inscrits plusieurs fois avec la même arme : seul le premier départ compte, inscriptions ignorées : ' . implode(', ', $dupNames) . '.'];
         // Équipes libres enregistrées remplacées : celles qui comptent un archer listé
         $listed = [];
         foreach ($sections as $s) foreach ($s['clubs'] as $ids) foreach ($ids as $id) $listed[$id] = true;
@@ -739,9 +780,10 @@ function Equipe_plan($mode, array $divs, array $cls, $teamsIn, $settingsIn)
         }
     }
     // Noms des archers pour l'affichage
+    $armes = $mode === 'libre' && $settings['armes'];
     foreach ($secOut as &$s) {
         foreach ($s['teams'] as &$t) {
-            $names = function ($ids) use ($entries) { return array_map(function ($id) use ($entries) { return Equipe_person($entries[$id]) . ' (' . $entries[$id]['cls'] . ')'; }, $ids); };
+            $names = function ($ids) use ($entries, $armes) { return array_map(function ($id) use ($entries, $armes) { return Equipe_person($entries[$id]) . ' (' . ($armes ? Equipe_cat($entries[$id]) : $entries[$id]['cls']) . ')'; }, $ids); };
             $t['retained'] = $names($t['retained']);
             $t['members'] = $names($t['members']);
         }
@@ -761,38 +803,54 @@ function Equipe_plan($mode, array $divs, array $cls, $teamsIn, $settingsIn)
 
 // ── Écriture ─────────────────────────────────────────────────────────────────
 
+/** Seuls champs d'Ianseo que le module écrit (table Entries). */
+const EQUIPE_FIELDS = ['EnTeamClEvent', 'EnTeamFEvent', 'EnTeamMixEvent', 'EnSubTeam'];
+
 /**
- * Écrit la case « Équipe » (EnTeamClEvent) dans une transaction, relit et
- * compare, puis lance le recalcul natif MakeTeams().
+ * Écrit des champs d'archers dans une transaction, relit et compare.
  *
  * safe_w_SQL() fait exit en cas d'erreur SQL : la connexion se ferme et MySQL
- * annule la transaction non validée. MakeTeams() est appelé APRÈS le commit
- * (il lit par la connexion de lecture).
+ * annule la transaction non validée. Les calculs natifs se lancent APRÈS le
+ * commit (ils lisent par la connexion de lecture).
+ *
+ * @param array $rows EnId => [champ => valeur], champs de EQUIPE_FIELDS
+ * @return string '' si tout va bien, sinon le message d'erreur
+ */
+function Equipe_write_entries(array $rows)
+{
+    if (!$rows) return '';
+    $tour = Equipe_tour_id();
+    safe_w_BeginTransaction();
+    foreach ($rows as $id => $set) {
+        $sql = [];
+        foreach (EQUIPE_FIELDS as $k) if (isset($set[$k])) $sql[] = "$k=" . intval($set[$k]);
+        if ($sql) safe_w_SQL("UPDATE Entries SET EnTimestamp=EnTimestamp, " . implode(', ', $sql) . " WHERE EnId=" . intval($id) . " AND EnTournament=$tour");
+    }
+    $check = [];
+    $rs = safe_w_SQL("SELECT EnId, " . implode(', ', EQUIPE_FIELDS) . " FROM Entries
+        WHERE EnTournament=$tour AND EnId IN (" . implode(',', array_map('intval', array_keys($rows))) . ")");
+    while ($r = safe_fetch($rs)) $check[intval($r->EnId)] = $r;
+    foreach ($rows as $id => $set) {
+        foreach ($set as $k => $v) {
+            if (isset($check[$id]) && intval($check[$id]->$k) === intval($v)) continue;
+            safe_w_Rollback();
+            return 'Relecture différente pour l\'archer n°' . intval($id) . ' : rien n\'a été modifié.';
+        }
+    }
+    safe_w_Commit();
+    return '';
+}
+
+/**
+ * Écrit la case « Équipe » (EnTeamClEvent), puis recalcul natif MakeTeams().
  *
  * @param array $rows EnId => 0|1
  * @return string '' si tout va bien, sinon le message d'erreur
  */
 function Equipe_write_flags(array $rows)
 {
-    $tour = Equipe_tour_id();
-    if ($rows) {
-        safe_w_BeginTransaction();
-        foreach ($rows as $id => $v) {
-            safe_w_SQL("UPDATE Entries SET EnTimestamp=EnTimestamp, EnTeamClEvent=" . ($v ? 1 : 0)
-                . " WHERE EnId=" . intval($id) . " AND EnTournament=$tour");
-        }
-        $check = [];
-        $rs = safe_w_SQL("SELECT EnId, EnTeamClEvent FROM Entries
-            WHERE EnTournament=$tour AND EnId IN (" . implode(',', array_map('intval', array_keys($rows))) . ")");
-        while ($r = safe_fetch($rs)) $check[intval($r->EnId)] = intval($r->EnTeamClEvent);
-        foreach ($rows as $id => $v) {
-            if (($check[$id] ?? null) !== ($v ? 1 : 0)) {
-                safe_w_Rollback();
-                return 'Relecture différente pour l\'archer n°' . intval($id) . ' : rien n\'a été modifié.';
-            }
-        }
-        safe_w_Commit();
-    }
+    $error = Equipe_write_entries(array_map(function ($v) { return ['EnTeamClEvent' => $v ? 1 : 0]; }, $rows));
+    if ($error !== '') return $error;
     require_once 'Qualification/Fun_Qualification.local.inc.php';
     MakeTeams(null, null);
     return '';
@@ -830,7 +888,7 @@ function Equipe_apply($mode, array $divs, array $cls, $teamsIn, $settingsIn, $to
     if ($plan['mode'] === 'libre') {
         $entries = Equipe_entries();
         $listed = [];
-        foreach (Equipe_sections('libre', $divs, $cls, $entries) as $s) foreach ($s['clubs'] as $ids) foreach ($ids as $id) $listed[$id] = true;
+        foreach (Equipe_sections('libre', $divs, $cls, $entries, Equipe_settings($settingsIn)['armes']) as $s) foreach ($s['clubs'] as $ids) foreach ($ids as $id) $listed[$id] = true;
         $old = Equipe_free_read();
         $keep = array_filter($old, function ($t) use ($listed) {
             foreach ((array) $t['members'] as $id) if (isset($listed[intval($id)])) return false;
@@ -884,6 +942,7 @@ function Equipe_undo($confirm)
     $state = Equipe_state();
     if ($state['locked']) return ['ok' => false, 'msg' => 'Liste des participants verrouillée.'];
     if ($state['started'] && !$confirm) return ['ok' => false, 'msg' => 'Le tir a commencé : cochez « Je confirme ».'];
+    if (($u['mode'] ?? '') === 'epreuve') return Equipe_ev_undo($u);
     $entries = Equipe_entries();
     $rows = [];
     $skipped = [];
@@ -1003,7 +1062,9 @@ function Equipe_current($mode, array $sections, array $entries)
  * l'ordre des scores (tir commencé) ou d'inscription, découpés en équipes de 3
  * (le reste devient remplaçant jusqu'à l'effectif maximum, ou non retenu).
  *   classe : une équipe au plus par club et par catégorie ;
- *   libre  : plusieurs équipes possibles, hommes et femmes séparés.
+ *   libre  : plusieurs équipes possibles, hommes et femmes séparés. Armes
+ *            différentes autorisées : d'abord des équipes d'une même arme, puis
+ *            les archers restants ensemble.
  */
 function Equipe_propose($mode, array $divs, array $cls, $settingsIn)
 {
@@ -1012,7 +1073,7 @@ function Equipe_propose($mode, array $divs, array $cls, $settingsIn)
     $settings = Equipe_settings($settingsIn);
     $byScore = Equipe_state()['started'];
     $teams = [];
-    foreach (Equipe_sections($mode, $divs, $cls, $entries) as $key => $s) {
+    foreach (Equipe_sections($mode, $divs, $cls, $entries, $settings['armes']) as $key => $s) {
         foreach ($s['clubs'] as $club => $ids) {
             if ($byScore) Equipe_sort_by_score($ids, $entries);
             if ($mode === 'classe') {
@@ -1022,9 +1083,38 @@ function Equipe_propose($mode, array $divs, array $cls, $settingsIn)
             $bySex = [];
             foreach ($ids as $id) $bySex[$entries[$id]['sex']][] = $id;
             foreach ($bySex as $list) {
-                $chunks = array_chunk($list, 3);
+                $chunks = [];
+                $rest = $list;
+                if ($settings['armes']) {
+                    $byDiv = [];
+                    foreach ($list as $id) $byDiv[$entries[$id]['div']][] = $id;
+                    $rest = [];
+                    foreach ($byDiv as $same) {
+                        $full = intdiv(count($same), 3) * 3;
+                        $chunks = array_merge($chunks, $full ? array_chunk(array_slice($same, 0, $full), 3) : []);
+                        $rest = array_merge($rest, array_slice($same, $full));
+                    }
+                    $rest = Equipe_once($rest, $entries); // deux armes, mais une seule place dans une équipe mélangée
+                }
+                $chunks = array_merge($chunks, $rest ? array_chunk($rest, 3) : []);
                 $rest = count(end($chunks)) < 3 ? array_pop($chunks) : [];
-                foreach ($chunks as &$c) while ($rest && count($c) < $settings['size_max']) $c[] = array_shift($rest);
+                // Remplaçants : d'abord dans une équipe de leur arme (toujours le cas sans l'option).
+                foreach ($rest as $k => $id) {
+                    foreach ($chunks as &$c) {
+                        $divsOf = array_unique(array_map(function ($m) use ($entries) { return $entries[$m]['div']; }, $c));
+                        if (count($c) >= $settings['size_max'] || $divsOf !== [$entries[$id]['div']]) continue;
+                        $c[] = $id;
+                        unset($rest[$k]);
+                        break;
+                    }
+                    unset($c);
+                }
+                // Puis dans une équipe déjà mélangée ; jamais en mélangeant une équipe d'une seule arme.
+                $rest = array_values($rest);
+                foreach ($chunks as &$c) {
+                    if (count(array_unique(array_map(function ($m) use ($entries) { return $entries[$m]['div']; }, $c))) < 2) continue;
+                    while ($rest && count($c) < $settings['size_max']) $c[] = array_shift($rest);
+                }
                 unset($c);
                 foreach ($chunks as $c) $teams[] = ['sec' => $key, 'club' => $club, 'members' => $c];
             }

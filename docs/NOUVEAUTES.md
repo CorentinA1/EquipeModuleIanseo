@@ -1,5 +1,25 @@
 # Nouveautés de chaque version
 
+## 0.7.0 — version de test
+
+- **Nouvelle présentation**, assortie à l'interface d'IANSEO rev 127 : bandeau et boutons en dégradé, cartes à titre teinté,
+  tableaux arrondis. Les pages et les boutons restent à la même place. Fonctionne aussi avec les IANSEO plus anciens.
+- **Lisibilité avec la nouvelle interface d'IANSEO** (rev 127) : petits textes gris plus foncés, et fond des champs qui
+  suit celui d'IANSEO, pour rester lisible si un mode sombre est activé.
+- **Épreuves par équipes** : un troisième mode compose les équipes des épreuves créées dans IANSEO, équipes de finales et
+  doubles mixtes. Proposition automatique, glisser-déposer, plusieurs équipes par club, aperçu, annulation. Le module
+  signale si une autre épreuve change en même temps, et refuse de toucher une épreuve dont les matchs sont établis.
+  Demande une version récente d'IANSEO (sinon, un message le dit et rien n'est modifié).
+- **Armes différentes dans une équipe libre**, en option (décochée au départ) : même distance et même taille de blason,
+  classement « Armes mélangées » à part.
+- **Archer à deux armes** : un archer qui tire un départ en classique et un autre en poulies compte dans les deux équipes de
+  son club (règlement FFTA 2027, C.14). Avant, seul son tout premier départ comptait. Avec une même arme, c'est toujours le
+  premier départ.
+- **Le garde-fou est retiré** : une mise à jour d'IANSEO ne met plus le module en lecture seule.
+- **Classement des équipes libres (PDF)** : les colonnes de départage portent le nom de celles de la compétition (10 et 9 en
+  salle, 10+X et X à 70 m). Le calcul est inchangé et suit le règlement FFTA 2027 : 3 meilleurs scores sur 3 ou 4
+  archers, puis ces deux colonnes, sinon ex æquo.
+
 ## 0.6.3 — version de test
 
 - **Compatible avec IANSEO 2026-10-26.** Depuis cette mise à jour d'IANSEO, le module passait en lecture seule : son

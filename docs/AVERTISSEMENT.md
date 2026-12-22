@@ -14,10 +14,10 @@ elle n'en est pas responsable.
 Le module est fourni **tel quel, sans garantie** (voir [LICENSE](../LICENSE)) et **sans service après-vente** :
 personne n'est tenu de répondre aux questions, de corriger un défaut ou d'assurer un suivi.
 
-Il lit la base de données d'IANSEO et y écrit **une seule chose** : la case « Équipe » des archers (voir
-[Données](DONNEES.md)). Il a été conçu pour ne rien casser (garde-fou, transactions, aperçu avant toute écriture,
+Il lit la base de données d'IANSEO et y écrit seulement les cases « équipe » et le numéro d'équipe des archers (voir
+[Données](DONNEES.md)). Il a été conçu pour ne rien casser (transactions, aperçu avant toute écriture,
 annulation), mais il peut contenir des **bugs**. Une mise à jour d'IANSEO peut aussi changer ce sur quoi il
-s'appuie : le garde-fou le détecte et passe alors le module en lecture seule.
+s'appuie : après une mise à jour, vérifiez le module sur une compétition d'essai.
 
 ## Sauvegardez vos compétitions
 

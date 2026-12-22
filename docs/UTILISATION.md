@@ -3,7 +3,7 @@
 Menu **Modules → Équipes** (compétition au règlement FR), trois pages avec chacune un rôle :
 - **Tableau de bord** : où en sont les équipes, impressions, suppression, annulation, alertes ;
 - **Composer des équipes** : l'assistant, en 4 étapes ;
-- **Contrôles et historique** : archers inscrits plusieurs fois, journal, garde-fou.
+- **Contrôles et historique** : archers inscrits plusieurs fois, journal.
 
 Les trois pages ont les mêmes onglets en haut, et un lien **Mode d'emploi** qui ouvre le
 [guide utilisateur illustré (PDF)](GUIDE-UTILISATEUR.pdf), livré avec le module.
@@ -11,7 +11,9 @@ Les trois pages ont les mêmes onglets en haut, et un lien **Mode d'emploi** qui
 > **Sauvegardez la compétition** (Compétition › Exports › Export de la compétition) avant d'appliquer une
 > composition le jour de la compétition. Voir [À lire avant d'utiliser le module](AVERTISSEMENT.md).
 
-## Les deux modes
+## Les modes
+
+Le troisième mode, **Épreuve par équipes**, est décrit [plus bas](#épreuves-par-équipes).
 
 | | Classe et division | Libre |
 |---|---|---|
@@ -20,7 +22,7 @@ Les trois pages ont les mêmes onglets en haut, et un lien **Mode d'emploi** qui
 | Classement | **natif d'IANSEO** (Impressions › Classement par équipes) | **calculé par le module** (tableau de bord, PDF) |
 | Écrit dans IANSEO | la case « Équipe » des archers | rien |
 
-Dans les deux modes : une équipe compte les **3 meilleurs scores** (puis les 10, puis les 9) ; au-delà de 3 archers,
+Dans ces deux modes : une équipe compte les **3 meilleurs scores** (puis les 10, puis les 9) ; au-delà de 3 archers,
 les autres sont remplaçants. Effectif réglable (3 à 4 par défaut).
 
 **Blasons (mode libre)** : le trispot et le blason unique **de même taille** comptent comme les mêmes conditions de
@@ -29,9 +31,18 @@ tir (ex. trispot 40 cm et blason 40 cm à 18 m). 40 cm et 60 cm restent distinct
 **Équipes mixtes (mode libre)** : une équipe qui réunit au moins un homme et une femme (ex. 2 H + 1 F) va dans un
 classement **« Mixte »**, à part des classements « Hommes » et « Femmes ». Un badge l'indique pendant la composition.
 
-**Archers inscrits plusieurs fois** (même licence, plusieurs départs) : seul le **premier score**, celui du premier
+**Armes différentes (mode libre)** : à l'étape 2, cocher « Autoriser des armes différentes dans une même équipe ». La
+distance et la taille du blason doivent rester les mêmes. Ces équipes ont leur propre classement, **« Armes mélangées »**,
+et une alerte rappelle que la FFTA ne les autorise pas au tir sur cible (règlement 2027, C.14). La proposition
+automatique fait d'abord des équipes d'une seule arme, puis réunit les archers restants.
+
+**Archers inscrits plusieurs fois** (même licence, plusieurs départs **avec la même arme**) : seul le **premier score**, celui du premier
 départ, compte ; les autres inscriptions sont ignorées et leurs cases équipe doivent être à non. La page
 **Contrôles et historique** les liste ; le tableau de bord signale les inscriptions encore cochées.
+
+**Deux armes** : un archer qui tire un départ en classique et un autre en poulies compte **dans les deux équipes** de son
+club, avec son premier départ dans chaque arme (règlement FFTA 2027, C.14). Il ne peut pas être deux fois dans une même
+équipe à armes mélangées.
 
 ## Tableau de bord
 
@@ -65,7 +76,7 @@ partir de l'étape 3), avec un lien **changer**.
 
 ### 1. Mode
 
-Deux cartes, **Par classe et division** ou **Libre**, chacune avec un exemple : cliquer sur la bonne.
+Trois cartes, **Par classe et division**, **Libre** ou **Épreuve par équipes**, chacune avec un exemple : cliquer sur la bonne.
 
 ### 2. Catégories
 
@@ -108,15 +119,34 @@ Avant toute écriture :
 Un écran de fin confirme ce qui a été fait, avec **Retour au tableau de bord**, **Imprimer le classement** et
 **Composer d'autres équipes**. En cas d'erreur : **Annuler cette application** sur le tableau de bord.
 
+## Épreuves par équipes
+
+Pour les équipes de finales et les doubles mixtes. L'épreuve doit **déjà exister dans IANSEO**, avec ses catégories
+(Compétition › Finales par équipes › Gérer les épreuves) : le module ne la crée pas.
+
+1. **Mode** : Épreuve par équipes ; 2. choisir **une** épreuve ; 3. composer ; 4. vérifier et appliquer.
+
+- Au départ, l'écran montre les équipes qu'IANSEO forme aujourd'hui.
+- **Proposition automatique** : les meilleurs scores de chaque club (ordre d'inscription avant le tir). Une équipe par club, ou
+  plusieurs si l'épreuve l'autorise dans IANSEO ; vous pouvez en ajouter avec **+ Équipe**. Un remplaçant est ajouté s'il
+  reste un archer, sauf en double mixte.
+- Une équipe incomplète (un double sans femme, par exemple) est signalée : IANSEO ne la formera pas.
+- Le classement est **celui d'IANSEO** ; le tableau de bord a un bouton pour l'imprimer.
+
+**À savoir** : IANSEO n'a qu'**un numéro d'équipe par archer**, commun à toutes les épreuves. Composer les doubles mixtes
+peut donc changer les équipes de finales, et inversement. L'étape « Vérifier » le dit, avec l'épreuve et les clubs concernés.
+
+**Matchs établis** (qualifiés validés ou tableau rempli) : l'épreuve passe en lecture seule. Changez alors ses équipes
+dans IANSEO (Finales par équipes).
+
 ## Contrôles et historique
 
 - **Archers inscrits plusieurs fois** : pour chacun, ses inscriptions, celle qui compte, et ses cases « Équipe »,
   « Épreuves par équipes » et « Équipes mixtes ». Les inscriptions en défaut sont surlignées. Case « Équipe » :
-  composer la catégorie dans l'assistant (classe et division), il la décoche ; les deux autres cases : à décocher dans
-  IANSEO › Participants (le module ne touche pas aux finales).
+  composer la catégorie dans l'assistant (classe et division), il la décoche ; les deux autres cases : composer l'épreuve
+  dans l'assistant, ou les décocher dans IANSEO › Participants.
 - **Journal des applications** : chaque application, suppression ou annulation, avec la date, le poste et le détail
   des équipes (les 100 dernières).
-- **Garde-fou** : l'état (vert, orange ou rouge) et le détail des vérifications.
 
 ---
 

@@ -5,8 +5,8 @@
  * Réservé à l'administrateur : AclRoot en écriture et, si un module de comptes
  * (AUTH) est actif, la vue « administrateur serveur » (AUTH_ROOT), car AUTH
  * accorde AclRoot à tout organisateur connecté hors compétition.
- * Ne demande pas de compétition ouverte. Ne passe pas par config.php (pas de
- * garde-fou ici : la mise à jour doit rester possible même si le garde-fou est rouge).
+ * Ne demande pas de compétition ouverte. Ne passe pas par config.php (ni
+ * compétition ni de droit Participants requis : la mise à jour doit rester possible partout).
  */
 require_once dirname(__DIR__, 4) . '/config.php';
 require_once dirname(__DIR__) . '/lib/update.php';

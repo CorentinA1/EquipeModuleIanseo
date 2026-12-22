@@ -37,10 +37,11 @@
     /** Message de confirmation et données envoyées pour un bouton, ou null. */
     function request(b) {
         if (b.dataset.undo) {
-            const started = C.started && b.dataset.undo === 'classe';
+            const started = C.started && b.dataset.undo !== 'libre';
             return {
                 text: 'Annuler la dernière application ?\n\n' + (b.dataset.undo === 'libre'
                     ? 'Les équipes libres reviennent comme avant. Rien n\'est modifié dans Ianseo.'
+                    : b.dataset.undo === 'epreuve' ? 'La case et le numéro d\'équipe des archers concernés reviennent comme avant, et Ianseo recalcule les équipes de l\'épreuve.'
                     : 'La case « Équipe » des archers concernés revient comme avant, et Ianseo recalcule le classement par équipes.')
                     + (started ? '\n\nLe tir a commencé : le classement par équipes va changer.' : ''),
                 data: { act: 'undo', confirm: 1 },

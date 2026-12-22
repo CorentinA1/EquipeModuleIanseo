@@ -4,7 +4,7 @@
  * impressions d'Ianseo).
  *
  * Un classement par conditions de tir (arme, distances, blason) et par sexe :
- * rang, équipe, score, 10, 9, puis ses archers (en gras : les 3 meilleurs).
+ * rang, équipe, score, 10, 9 (ou les colonnes de la compétition, ex. 10+X et X), puis ses archers (en gras : les 3 meilleurs).
  */
 require_once __DIR__ . '/config.php';
 require_once 'Common/pdf/ResultPDF.inc.php';
@@ -16,7 +16,8 @@ $started = Equipe_state()['started'];
 $pdf = new ResultPDF('Classement des équipes');
 $W = $pdf->GetPageWidth() - 2 * $pdf->getSideMargin();
 $limit = $pdf->GetPageHeight() - 22; // au-dessus du pied de page d'Ianseo
-$cols = [['Rang', 14, 'C'], ['Équipe / archers', 0, 'L'], ['Classe', 18, 'C'], ['Score', 18, 'R'], ['10', 14, 'R'], ['9', 14, 'R']];
+$cols = [['Rang', 14, 'C'], ['Équipe / archers', 0, 'L'], ['Classe', 18, 'C'], ['Score', 18, 'R'],
+    [Equipe_tournament()->ToGolds ?: '10', 14, 'R'], [Equipe_tournament()->ToXNine ?: '9', 14, 'R']];
 $cols[1][1] = $W - array_sum(array_column($cols, 1));
 
 $head = function () use ($pdf, $cols) {
@@ -56,7 +57,7 @@ foreach ($groups as $g) {
         foreach ($t['members'] as $id) {
             $e = $entries[$id];
             $in = $started && in_array($id, $t['retained'], true);
-            $row(['', '      ' . Equipe_person($e), $e['cls'], $started ? $e['score'] : '', $started ? $e['gold'] : '', $started ? $e['xnine'] : ''],
+            $row(['', '      ' . Equipe_person($e), $g['armes'] ? Equipe_cat($e) : $e['cls'], $started ? $e['score'] : '', $started ? $e['gold'] : '', $started ? $e['xnine'] : ''],
                 [1 => $in, 3 => $in], 4.5);
         }
         $pdf->Cell($W, 0, '', 'T', 1);

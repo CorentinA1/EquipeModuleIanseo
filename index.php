@@ -7,7 +7,8 @@
  *     détail (archers, scores, suppression) replié.
  *  2. Libres : équipes gardées par le module, classées par conditions de tir
  *     et par sexe ; même présentation.
- *  3. Dernière application (annulation), alerte des contrôles, accès à l'assistant.
+ *  3. Épreuves par équipes d'Ianseo (finales, doubles mixtes), si la compétition en a.
+ *  4. Dernière application (annulation), alerte des contrôles, accès à l'assistant.
  *
  * Suppression et annulation : tableau.js → action.php (act=delete, act=undo).
  */
@@ -59,8 +60,8 @@ $free = Equipe_free_ranking(Equipe_free_read(), $entries);
 $nFree = array_sum(array_map(function ($g) { return count($g['teams']); }, $free));
 
 /** Lien « Modifier ces équipes » : l'assistant ouvert sur la composition, critères déjà cochés. */
-$editUrl = function ($mode, array $divs, array $cls) {
-    $q = ['mode' => $mode, 'go' => 'compose', 'divs' => array_values(array_unique($divs)), 'classes' => array_values(array_unique($cls))];
+$editUrl = function ($mode, array $divs, array $cls, $armes = false) {
+    $q = ($armes ? ['armes' => 1] : []) + ['mode' => $mode, 'go' => 'compose', 'divs' => array_values(array_unique($divs)), 'classes' => array_values(array_unique($cls))];
     return './assistant.php?' . http_build_query($q);
 };
 $classDivs = $classCls = [];
@@ -71,6 +72,9 @@ foreach (array_keys($catRows) as $cat) {
 $freeDivs = $freeCls = [];
 foreach ($free as $g) foreach ($g['teams'] as $t) foreach ($t['members'] as $id) { $freeDivs[] = $entries[$id]['div']; $freeCls[] = $entries[$id]['cls']; }
 
+$events = [];
+foreach (Equipe_events() as $code => $ev) $events[$code] = $ev + ['teams' => Equipe_ev_compose($ev, Equipe_ev_fields(), $entries)];
+
 $dups = Equipe_dup_control($entries);
 $undo = Equipe_undo_info();
 
@@ -79,15 +83,15 @@ $names = function (array $ids, array $retained, $withClass) use ($entries, $stat
     foreach ($ids as $id) {
         if (!isset($entries[$id])) continue;
         $e = $entries[$id];
-        $txt = Equipe_h(Equipe_person($e)) . ($withClass ? ' <span class="b">' . Equipe_h($e['cls']) . '</span>' : '')
+        $txt = Equipe_h(Equipe_person($e)) . ($withClass ? ' <span class="b">' . Equipe_h($withClass === 'cat' ? Equipe_cat($e) : $e['cls']) . '</span>' : '')
             . ($state['started'] ? ' <span class="eq-muted">' . $e['score'] . '</span>' : '');
         $out[] = in_array($id, $retained, true) ? "<b>$txt</b>" : $txt;
     }
     return implode('<br>', $out);
 };
 
-// Écriture : droits en écriture et garde-fou ; mode classe : participants non verrouillés.
-$canWrite = hasFullACL(AclParticipants, 'pEntries', AclReadWrite) && $GUARD['level'] !== 'red';
+// Écriture : droits en écriture ; mode classe et épreuves : participants non verrouillés.
+$canWrite = hasFullACL(AclParticipants, 'pEntries', AclReadWrite);
 $canClass = $canWrite && !$state['locked'];
 
 $PAGE_TITLE = 'Équipes — tableau de bord';
@@ -138,11 +142,29 @@ include('Common/Templates/head.php');
                 </table>
             <?php endif; ?>
             <div class="eq-actions">
-                <?php if ($free): ?><a class="eq-btn ghost" href="<?= Equipe_h($editUrl('libre', $freeDivs, $freeCls)) ?>">Modifier ces équipes</a><?php endif; ?>
+                <?php if ($free): ?><a class="eq-btn ghost" href="<?= Equipe_h($editUrl('libre', $freeDivs, $freeCls, (bool) array_filter(array_column($free, 'armes')))) ?>">Modifier ces équipes</a><?php endif; ?>
                 <a class="eq-btn ghost" href="./equipes-pdf.php" target="_blank">Imprimer le classement (PDF)</a>
             </div>
         </section>
     </div>
+
+    <?php if ($events): ?>
+        <section class="eq-card">
+            <h3>Épreuves par équipes</h3>
+            <p class="eq-muted">Équipes de finales et doubles mixtes d'Ianseo · les équipes sont formées par Ianseo d'après la case et le numéro d'équipe de chaque archer</p>
+            <div class="eq-scroll"><table class="eq-table">
+                <tr><th>Épreuve</th><th>Une équipe</th><th>Équipes</th><th class="num">Nb</th><th></th></tr>
+                <?php foreach ($events as $code => $ev): ?>
+                    <tr><td><b><?= Equipe_h($code) ?></b> <?= Equipe_h($ev['name']) ?></td><td><?= Equipe_h(Equipe_ev_need_label($ev)) ?></td>
+                        <td><?= Equipe_h(implode(' · ', array_map(function ($t) { return Equipe_ev_team_name($t['club'], $t['sub']); }, $ev['teams']))) ?: '—' ?></td>
+                        <td class="num"><?= count($ev['teams']) ?></td>
+                        <td><?php if ($ev['engaged']): ?><span class="b orange" title="Les qualifiés sont validés ou le tableau est rempli">Matchs établis</span><?php else: ?>
+                            <a href="./assistant.php?<?= Equipe_h(http_build_query(['mode' => 'epreuve', 'ev' => $code, 'go' => 'compose'])) ?>"><?= $ev['teams'] ? 'Modifier' : 'Composer' ?></a><?php endif; ?></td></tr>
+                <?php endforeach; ?>
+            </table></div>
+            <div class="eq-actions"><a class="eq-btn ghost" href="<?= Equipe_h($CFG->ROOT_DIR) ?>Qualification/PrnTeamAbs.php" target="_blank">Imprimer le classement des épreuves (Ianseo)</a></div>
+        </section>
+    <?php endif; ?>
 
     <?php if ($catRows || $free): ?>
         <details class="eq-card">
@@ -169,7 +191,7 @@ include('Common/Templates/head.php');
                     <?php foreach ($g['teams'] as $t): ?>
                         <tr><td class="r"><?= $t['rank'] ?? '—' ?></td><td><?= Equipe_h($t['name']) ?>
                             <?php foreach ($t['alerts'] as $a): ?><br><span class="b orange"><?= Equipe_h($a) ?></span><?php endforeach; ?></td>
-                            <td><?= $names($t['members'], $t['retained'], true) ?></td><td class="s"><?= $t['score'] ?? '—' ?></td>
+                            <td><?= $names($t['members'], $t['retained'], $g['armes'] ? 'cat' : true) ?></td><td class="s"><?= $t['score'] ?? '—' ?></td>
                             <td class="d"><button class="ghost small danger-ghost" data-del="libre" data-club="<?= $t['club'] ?>" data-members="<?= Equipe_h(json_encode($t['raw'])) ?>"
                                 data-name="<?= Equipe_h($t['name']) ?>" <?= $canWrite ? '' : 'disabled' ?>>Supprimer</button></td></tr>
                     <?php endforeach; ?>
@@ -185,7 +207,7 @@ include('Common/Templates/head.php');
         <div class="eq-card eq-row">
             <span><b>Dernière application</b> : <?= $uMode === 'libre'
                 ? 'équipes libres (' . count($undo['teams']) . ' avant l\'application)'
-                : 'par classe et division, ' . count($undo['rows']) . ' archer(s)' ?>, le <?= Equipe_h($undo['at']) ?> (<?= Equipe_h($undo['user']) ?>)</span>
+                : ($uMode === 'epreuve' ? 'épreuve ' . Equipe_h($undo['event']) : 'par classe et division') . ', ' . count($undo['rows']) . ' archer(s)' ?>, le <?= Equipe_h($undo['at']) ?> (<?= Equipe_h($undo['user']) ?>)</span>
             <button class="ghost" data-undo="<?= $uMode ?>" <?= ($uMode === 'libre' ? $canWrite : $canClass) ? '' : 'disabled' ?>>Annuler cette application</button>
         </div>
     <?php endif; ?>
